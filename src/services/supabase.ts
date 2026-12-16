@@ -171,6 +171,10 @@ export class SupabaseService implements AppService {
     return this.invokeAdmin('reset-draw')
   }
 
+  async swapReceiver(giverId: string): Promise<AdminState> {
+    return this.invokeAdmin('swap-receiver', { giverId })
+  }
+
   async openParticipantLink(token: string): Promise<ParticipantOpenResult> {
     const data = await this.invokeParticipant('open', { token })
     return participantOpenSchema.parse(data)

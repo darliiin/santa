@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeftRight, Check, Eye, Minus } from 'lucide-react'
+import { ArrowLeftRight, Check, Dices, Eye, Minus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import type { AdminState, AppService } from '@/types'
@@ -52,6 +52,27 @@ export function ResultsTable({ state, service, onStateChange }: ResultsTableProp
     } finally {
       setBusy(false)
       setConfirmReshuffle(false)
+    }
+  }
+
+  async function swapReceiver(giverId: string, giverName: string) {
+    if (!service || !onStateChange) {
+      return
+    }
+    setBusy(true)
+    try {
+      const nextState = await service.swapReceiver(giverId)
+      onStateChange(nextState)
+      const pair = nextState.assignments.find((assignment) => assignment.giverId === giverId)
+      toast.success(
+        pair
+          ? `${giverName} теперь дарит ${pair.receiverName}`
+          : `Пара для ${giverName} обновлена`,
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось заменить получателя')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -108,10 +129,32 @@ export function ResultsTable({ state, service, onStateChange }: ResultsTableProp
               <TableBody>
                 {sortedAssignments.map((assignment) => {
                   const status = statusByParticipant.get(assignment.giverId)
+                  const pinned = state.pins.some((pin) => pin.giverId === assignment.giverId)
                   return (
                     <TableRow key={assignment.id}>
                       <TableCell className="font-medium">{assignment.giverName}</TableCell>
-                      <TableCell>{assignment.receiverName}</TableCell>
+                      <TableCell>
+                        <span className="flex items-center gap-2">
+                          {assignment.receiverName}
+                          {canReshuffle ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7"
+                              aria-label={`Перекинуть получателя для ${assignment.giverName}`}
+                              title={
+                                pinned
+                                  ? 'Пара зафиксирована и не меняется'
+                                  : 'Подобрать другого получателя'
+                              }
+                              onClick={() => swapReceiver(assignment.giverId, assignment.giverName)}
+                              disabled={busy || pinned}
+                            >
+                              <Dices className="size-4" />
+                            </Button>
+                          ) : null}
+                        </span>
+                      </TableCell>
                       <TableCell>
                         <StatusBadge active={Boolean(status?.linkOpened)} label={status?.linkOpened ? 'Да' : 'Нет'} />
                       </TableCell>

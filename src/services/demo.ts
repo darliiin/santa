@@ -318,6 +318,73 @@ export class DemoService implements AppService {
     return this.toAdminState(state)
   }
 
+  async swapReceiver(giverId: string): Promise<AdminState> {
+    const state = this.read()
+    if (state.game.status !== 'drawn') {
+      throw new Error('Жеребьёвка ещё не проведена')
+    }
+
+    const current = state.assignments.find(
+      (assignment) =>
+        assignment.drawVersion === state.game.drawVersion && assignment.giverId === giverId,
+    )
+    if (!current) {
+      throw new Error('Пара для этого участника не найдена')
+    }
+    if (state.pins.some((pin) => pin.giverId === giverId)) {
+      throw new Error('Эта пара зафиксирована и не может быть изменена')
+    }
+
+    const restricted = new Set<string>()
+    for (const exclusion of state.exclusions) {
+      restricted.add(`${exclusion.giverId}->${exclusion.receiverId}`)
+      restricted.add(`${exclusion.receiverId}->${exclusion.giverId}`)
+    }
+    const currentAssignments = state.assignments.filter(
+      (assignment) => assignment.drawVersion === state.game.drawVersion,
+    )
+    const isAllowed = (giver: string, receiver: string): boolean =>
+      giver !== receiver && !restricted.has(`${giver}->${receiver}`)
+
+    const candidates = currentAssignments
+      .filter(
+        (assignment) =>
+          assignment.giverId !== giverId &&
+          !state.pins.some((pin) => pin.giverId === assignment.giverId),
+      )
+      .sort(() => Math.random() - 0.5)
+
+    for (const candidate of candidates) {
+      if (!isAllowed(giverId, candidate.receiverId) || !isAllowed(candidate.giverId, current.receiverId)) {
+        continue
+      }
+
+      const drawVersion = state.game.drawVersion + 1
+      const now = new Date().toISOString()
+      for (const assignment of currentAssignments) {
+        const receiverId =
+          assignment.giverId === giverId
+            ? candidate.receiverId
+            : assignment.giverId === candidate.giverId
+              ? current.receiverId
+              : assignment.receiverId
+        state.assignments.push({
+          id: createId(),
+          giverId: assignment.giverId,
+          receiverId,
+          drawVersion,
+        })
+      }
+      state.game = { ...state.game, drawVersion, drawnAt: now }
+      this.write(state)
+      return this.toAdminState(state)
+    }
+
+    throw new Error(
+      'Не нашлось допустимой замены для этой пары. Попробуйте перегенерировать всю жеребьёвку.',
+    )
+  }
+
   async openParticipantLink(token: string): Promise<ParticipantOpenResult> {
     const state = this.read()
     const participant = state.participants.find((item) => item.token === token.trim())

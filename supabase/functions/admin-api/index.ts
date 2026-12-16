@@ -605,6 +605,131 @@ async function resetDraw(
   return await buildAdminState(service, await getGameById(service, game.id))
 }
 
+/**
+ * Точечная замена: участнику G0 подбирается другой получатель путём обмена
+ * получателями с одним другим дарителем. Остальные пары не меняются.
+ * Подходит только вариант, который проходит все проверки apply_draw
+ * (самому себе, исключения в обе стороны, фиксированные пары).
+ */
+async function swapReceiver(
+  service: SupabaseClient,
+  game: GameRow,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (game.status !== 'drawn') {
+    throw new Error('Жеребьёвка ещё не проведена')
+  }
+  const giverId = asUuid(body.giverId, 'giverId')
+
+  const [participantsResult, exclusionsResult, pinsResult, assignmentsResult] =
+    await Promise.all([
+      service
+        .from('participants')
+        .select('id')
+        .eq('game_id', game.id),
+      service
+        .from('exclusions')
+        .select('giver_id,receiver_id')
+        .eq('game_id', game.id),
+      service
+        .from('pinned_assignments')
+        .select('giver_id,receiver_id')
+        .eq('game_id', game.id),
+      service
+        .from('assignments')
+        .select('giver_id,receiver_id')
+        .eq('game_id', game.id)
+        .eq('draw_version', game.draw_version),
+    ])
+
+  for (const result of [participantsResult, exclusionsResult, pinsResult, assignmentsResult]) {
+    if (result.error) {
+      throw new Error(result.error.message)
+    }
+  }
+
+  const participantIds = new Set(
+    ((participantsResult.data ?? []) as Array<{ id: string }>).map((row) => row.id),
+  )
+  const assignmentRows = (assignmentsResult.data ?? []) as Array<{
+    giver_id: string
+    receiver_id: string
+  }>
+  const current = assignmentRows.find((assignment) => assignment.giver_id === giverId)
+  if (!current) {
+    throw new Error('Пара для этого участника не найдена')
+  }
+  if (!participantIds.has(giverId)) {
+    throw new Error('Участник не найден')
+  }
+
+  const pinRows = (pinsResult.data ?? []) as Array<{
+    giver_id: string
+    receiver_id: string
+  }>
+  const pinnedGivers = new Set(pinRows.map((pin) => pin.giver_id))
+  if (pinnedGivers.has(giverId)) {
+    throw new Error('Эта пара зафиксирована и не может быть изменена')
+  }
+
+  const restricted = new Set<string>()
+  for (const exclusion of (exclusionsResult.data ?? []) as Array<{
+    giver_id: string
+    receiver_id: string
+  }>) {
+    restricted.add(`${exclusion.giver_id}->${exclusion.receiver_id}`)
+    restricted.add(`${exclusion.receiver_id}->${exclusion.giver_id}`)
+  }
+
+  const oldReceiver = current.receiver_id
+  const isAllowed = (giver: string, receiver: string): boolean =>
+    giver !== receiver && !restricted.has(`${giver}->${receiver}`)
+
+  const candidates = assignmentRows
+    .filter((assignment) =>
+      assignment.giver_id !== giverId && !pinnedGivers.has(assignment.giver_id)
+    )
+    // Случайный порядок: разные нажатия дают разные варианты.
+    .sort(() => Math.random() - 0.5)
+
+  for (const candidate of candidates) {
+    const otherGiver = candidate.giver_id
+    const otherReceiver = candidate.receiver_id
+    if (!isAllowed(giverId, otherReceiver) || !isAllowed(otherGiver, oldReceiver)) {
+      continue
+    }
+
+    const nextPairs = assignmentRows.map((assignment) => {
+      if (assignment.giver_id === giverId) {
+        return { giverId: assignment.giver_id, receiverId: otherReceiver }
+      }
+      if (assignment.giver_id === otherGiver) {
+        return { giverId: assignment.giver_id, receiverId: oldReceiver }
+      }
+      return { giverId: assignment.giver_id, receiverId: assignment.receiver_id }
+    })
+
+    // apply_draw заново проверит полноту распределения, исключения и пины.
+    const applied = await service.rpc('apply_draw', {
+      p_game_id: game.id,
+      p_pairs: nextPairs,
+      p_pins: pinRows.map((pin) => ({
+        giverId: pin.giver_id,
+        receiverId: pin.receiver_id,
+      })),
+    })
+    if (applied.error) {
+      continue
+    }
+
+    return await buildAdminState(service, await getGameById(service, game.id))
+  }
+
+  throw new Error(
+    'Не нашлось допустимой замены для этой пары. Попробуйте перегенерировать всю жеребьёвку.',
+  )
+}
+
 async function handleAction(
   userId: string,
   action: string,
@@ -632,6 +757,8 @@ async function handleAction(
       return await runDraw(service, game)
     case 'reset-draw':
       return await resetDraw(service, game)
+    case 'swap-receiver':
+      return await swapReceiver(service, game, body)
     default:
       throw new Error('Неизвестное действие администратора')
   }

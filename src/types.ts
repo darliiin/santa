@@ -97,6 +97,7 @@ export interface AppService {
   removePinnedPair(pinId: string): Promise<AdminState>
   runDraw(): Promise<AdminState>
   resetDraw(): Promise<AdminState>
+  swapReceiver(giverId: string): Promise<AdminState>
   openParticipantLink(token: string): Promise<ParticipantOpenResult>
   revealParticipant(token: string): Promise<ParticipantRevealResult>
 }

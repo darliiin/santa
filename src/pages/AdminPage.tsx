@@ -6,6 +6,7 @@ import { AuthPanel } from '@/components/AuthPanel'
 import { AppMark } from '@/components/AppMark'
 import { DrawControls } from '@/components/DrawControls'
 import { ExclusionsEditor } from '@/components/ExclusionsEditor'
+import { PinsEditor } from '@/components/PinsEditor'
 import { ParticipantsManager } from '@/components/ParticipantsManager'
 import { ResultsTable } from '@/components/ResultsTable'
 import { StatsCards } from '@/components/StatsCards'
@@ -161,6 +162,9 @@ export default function AdminPage() {
                   <div className="min-w-0 lg:col-span-2">
                     <ExclusionsEditor state={state} service={service} onStateChange={setState} />
                   </div>
+                </div>
+                <div className="mt-5">
+                  <PinsEditor state={state} service={service} onStateChange={setState} />
                 </div>
                 <DrawControls state={state} service={service} onStateChange={setState} />
               </>

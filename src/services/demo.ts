@@ -10,6 +10,7 @@ import type {
   ParticipantOpenResult,
   ParticipantRevealResult,
   ParticipantStatus,
+  PinnedPair,
   SessionInfo,
 } from '@/types'
 
@@ -24,6 +25,7 @@ interface StoredState {
   game: Game
   participants: StoredParticipant[]
   exclusions: Exclusion[]
+  pins: PinnedPair[]
   assignments: Array<{
     id: string
     giverId: string
@@ -67,6 +69,7 @@ function createInitialState(): StoredState {
     },
     participants: [],
     exclusions: [],
+    pins: [],
     assignments: [],
     events: [],
   }
@@ -152,6 +155,9 @@ export class DemoService implements AppService {
     state.exclusions = state.exclusions.filter(
       (item) => item.giverId !== participantId && item.receiverId !== participantId,
     )
+    state.pins = state.pins.filter(
+      (item) => item.giverId !== participantId && item.receiverId !== participantId,
+    )
     state.assignments = state.assignments.filter(
       (item) => item.giverId !== participantId && item.receiverId !== participantId,
     )
@@ -175,10 +181,21 @@ export class DemoService implements AppService {
     }
 
     const duplicate = state.exclusions.some(
-      (item) => item.giverId === giverId && item.receiverId === receiverId,
+      (item) =>
+        (item.giverId === giverId && item.receiverId === receiverId) ||
+        (item.giverId === receiverId && item.receiverId === giverId),
     )
     if (duplicate) {
-      throw new Error('Такое исключение уже добавлено')
+      throw new Error('Такое исключение уже добавлено: оно действует в обе стороны')
+    }
+
+    const conflictsWithPin = state.pins.some(
+      (item) =>
+        (item.giverId === giverId && item.receiverId === receiverId) ||
+        (item.giverId === receiverId && item.receiverId === giverId),
+    )
+    if (conflictsWithPin) {
+      throw new Error('Эта пара зафиксирована: сначала удалите фиксированную пару')
     }
 
     state.exclusions.push({ id: createId(), giverId, receiverId })
@@ -200,6 +217,57 @@ export class DemoService implements AppService {
     return this.toAdminState(state)
   }
 
+  async addPinnedPair(giverId: string, receiverId: string): Promise<AdminState> {
+    const state = this.read()
+    this.assertCanEdit(state)
+
+    if (giverId === receiverId) {
+      throw new Error('Нельзя зафиксировать пару с самим собой')
+    }
+
+    const giver = state.participants.find((item) => item.id === giverId)
+    const receiver = state.participants.find((item) => item.id === receiverId)
+    if (!giver || !receiver) {
+      throw new Error('Выберите двух участников')
+    }
+
+    const excludedBothWays = state.exclusions.some(
+      (item) =>
+        (item.giverId === giverId && item.receiverId === receiverId) ||
+        (item.giverId === receiverId && item.receiverId === giverId),
+    )
+    if (excludedBothWays) {
+      throw new Error('Пара нарушает исключение: эти участники не дарят друг другу')
+    }
+
+    const duplicateGiver = state.pins.some((item) => item.giverId === giverId)
+    if (duplicateGiver) {
+      throw new Error(`${giver.name} уже зафиксирован(а) как даритель`)
+    }
+    const duplicateReceiver = state.pins.some((item) => item.receiverId === receiverId)
+    if (duplicateReceiver) {
+      throw new Error(`${receiver.name} уже зафиксирован(а) как получатель`)
+    }
+
+    state.pins.push({ id: createId(), giverId, receiverId })
+    this.write(state)
+    return this.toAdminState(state)
+  }
+
+  async removePinnedPair(pinId: string): Promise<AdminState> {
+    const state = this.read()
+    this.assertCanEdit(state)
+
+    const pin = state.pins.find((item) => item.id === pinId)
+    if (!pin) {
+      throw new Error('Фиксированная пара не найдена')
+    }
+
+    state.pins = state.pins.filter((item) => item.id !== pinId)
+    this.write(state)
+    return this.toAdminState(state)
+  }
+
   async runDraw(): Promise<AdminState> {
     const state = this.read()
     if (state.participants.length < 3) {
@@ -210,7 +278,8 @@ export class DemoService implements AppService {
     const exclusionPairs = state.exclusions.map(
       (exclusion) => [exclusion.giverId, exclusion.receiverId] as const,
     )
-    const result = drawSecretSanta(participantIds, exclusionPairs)
+    const pinPairs = state.pins.map((pin) => [pin.giverId, pin.receiverId] as const)
+    const result = drawSecretSanta(participantIds, exclusionPairs, pinPairs)
     const drawVersion = state.game.drawVersion + 1
     const now = new Date().toISOString()
 
@@ -302,7 +371,12 @@ export class DemoService implements AppService {
     }
 
     try {
-      return JSON.parse(raw) as StoredState
+      const parsed = JSON.parse(raw) as StoredState
+      // Состояния, сохранённые до появления фиксированных пар.
+      if (!Array.isArray(parsed.pins)) {
+        parsed.pins = []
+      }
+      return parsed
     } catch {
       const initialState = createInitialState()
       this.write(initialState)
@@ -404,6 +478,7 @@ export class DemoService implements AppService {
       game: state.game,
       participants: state.participants,
       exclusions: state.exclusions,
+      pins: state.pins,
       assignments,
       participantStatuses,
       stats: {

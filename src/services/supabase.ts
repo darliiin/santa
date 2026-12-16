@@ -32,6 +32,12 @@ const exclusionSchema = z.object({
   receiverId: z.string(),
 })
 
+const pinSchema = z.object({
+  id: z.string(),
+  giverId: z.string(),
+  receiverId: z.string(),
+})
+
 const assignmentSchema = z.object({
   id: z.string(),
   giverId: z.string(),
@@ -57,6 +63,7 @@ const adminStateSchema = z.object({
   game: gameSchema,
   participants: z.array(participantSchema),
   exclusions: z.array(exclusionSchema),
+  pins: z.array(pinSchema),
   assignments: z.array(assignmentSchema),
   participantStatuses: z.array(participantStatusSchema),
   stats: statsSchema,
@@ -146,6 +153,14 @@ export class SupabaseService implements AppService {
 
   async removeExclusion(exclusionId: string): Promise<AdminState> {
     return this.invokeAdmin('remove-exclusion', { exclusionId })
+  }
+
+  async addPinnedPair(giverId: string, receiverId: string): Promise<AdminState> {
+    return this.invokeAdmin('add-pin', { giverId, receiverId })
+  }
+
+  async removePinnedPair(pinId: string): Promise<AdminState> {
+    return this.invokeAdmin('remove-pin', { pinId })
   }
 
   async runDraw(): Promise<AdminState> {

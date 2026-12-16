@@ -22,6 +22,12 @@ export interface Exclusion {
   receiverId: string
 }
 
+export interface PinnedPair {
+  id: string
+  giverId: string
+  receiverId: string
+}
+
 export interface Assignment {
   id: string
   giverId: string
@@ -47,6 +53,7 @@ export interface AdminState {
   game: Game
   participants: Participant[]
   exclusions: Exclusion[]
+  pins: PinnedPair[]
   assignments: Assignment[]
   participantStatuses: ParticipantStatus[]
   stats: AdminStats
@@ -86,6 +93,8 @@ export interface AppService {
   removeParticipant(participantId: string): Promise<AdminState>
   addExclusion(giverId: string, receiverId: string): Promise<AdminState>
   removeExclusion(exclusionId: string): Promise<AdminState>
+  addPinnedPair(giverId: string, receiverId: string): Promise<AdminState>
+  removePinnedPair(pinId: string): Promise<AdminState>
   runDraw(): Promise<AdminState>
   resetDraw(): Promise<AdminState>
   openParticipantLink(token: string): Promise<ParticipantOpenResult>

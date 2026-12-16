@@ -162,7 +162,7 @@ async function buildAdminState(
   service: SupabaseClient,
   game: GameRow,
 ): Promise<Record<string, unknown>> {
-  const [participantsResult, exclusionsResult, assignmentsResult, eventsResult] =
+  const [participantsResult, exclusionsResult, assignmentsResult, eventsResult, pinsResult] =
     await Promise.all([
       service
         .from('participants')
@@ -184,9 +184,14 @@ async function buildAdminState(
         .select('participant_id,event_type')
         .eq('game_id', game.id)
         .eq('draw_version', game.draw_version),
+      service
+        .from('pinned_assignments')
+        .select('id,game_id,giver_id,receiver_id')
+        .eq('game_id', game.id)
+        .order('created_at', { ascending: true }),
     ])
 
-  const failedResult = [participantsResult, exclusionsResult, assignmentsResult, eventsResult]
+  const failedResult = [participantsResult, exclusionsResult, assignmentsResult, eventsResult, pinsResult]
     .find((result) => result.error)
   if (failedResult?.error) {
     throw new Error(failedResult.error.message)
@@ -196,6 +201,11 @@ async function buildAdminState(
   const exclusionRows = (exclusionsResult.data ?? []) as ExclusionRow[]
   const assignmentRows = (assignmentsResult.data ?? []) as AssignmentRow[]
   const eventRows = (eventsResult.data ?? []) as EventRow[]
+  const pinRows = (pinsResult.data ?? []) as Array<{
+    id: string
+    giver_id: string
+    receiver_id: string
+  }>
 
   const participants = await Promise.all(
     participantRows.map(async (participant) => ({
@@ -243,6 +253,11 @@ async function buildAdminState(
       id: exclusion.id,
       giverId: exclusion.giver_id,
       receiverId: exclusion.receiver_id,
+    })),
+    pins: pinRows.map((pin) => ({
+      id: pin.id,
+      giverId: pin.giver_id,
+      receiverId: pin.receiver_id,
     })),
     assignments,
     participantStatuses,
@@ -323,7 +338,7 @@ async function addExclusion(
     throw new Error('Нельзя добавить исключение на самого себя')
   }
 
-  const [giver, receiver, duplicate] = await Promise.all([
+  const [giver, receiver, duplicate, conflictingPin] = await Promise.all([
     service
       .from('participants')
       .select('id')
@@ -340,19 +355,38 @@ async function addExclusion(
       .from('exclusions')
       .select('id')
       .eq('game_id', game.id)
-      .eq('giver_id', giverId)
-      .eq('receiver_id', receiverId)
+      .or(
+        `and(giver_id.eq.${giverId},receiver_id.eq.${receiverId}),` +
+          `and(giver_id.eq.${receiverId},receiver_id.eq.${giverId})`,
+      )
+      .maybeSingle(),
+    service
+      .from('pinned_assignments')
+      .select('id')
+      .eq('game_id', game.id)
+      .or(
+        `and(giver_id.eq.${giverId},receiver_id.eq.${receiverId}),` +
+          `and(giver_id.eq.${receiverId},receiver_id.eq.${giverId})`,
+      )
       .maybeSingle(),
   ])
 
-  if (giver.error || receiver.error || duplicate.error) {
-    throw new Error(giver.error?.message ?? receiver.error?.message ?? duplicate.error?.message)
+  if (giver.error || receiver.error || duplicate.error || conflictingPin.error) {
+    throw new Error(
+      giver.error?.message ??
+        receiver.error?.message ??
+        duplicate.error?.message ??
+        conflictingPin.error?.message,
+    )
   }
   if (!giver.data || !receiver.data) {
     throw new Error('Выберите двух участников')
   }
   if (duplicate.data) {
-    throw new Error('Такое исключение уже добавлено')
+    throw new Error('Такое исключение уже добавлено: оно действует в обе стороны')
+  }
+  if (conflictingPin.data) {
+    throw new Error('Эта пара зафиксирована: сначала удалите фиксированную пару')
   }
 
   const inserted = await service
@@ -394,6 +428,112 @@ async function removeExclusion(
   return await buildAdminState(service, game)
 }
 
+async function addPinnedPair(
+  service: SupabaseClient,
+  game: GameRow,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  assertCanEdit(game)
+  const giverId = asUuid(body.giverId, 'giverId')
+  const receiverId = asUuid(body.receiverId, 'receiverId')
+
+  if (giverId === receiverId) {
+    throw new Error('Нельзя зафиксировать пару с самим собой')
+  }
+
+  const [giver, receiver, excluded, giverBusy, receiverBusy] = await Promise.all([
+    service
+      .from('participants')
+      .select('id,name')
+      .eq('game_id', game.id)
+      .eq('id', giverId)
+      .maybeSingle(),
+    service
+      .from('participants')
+      .select('id,name')
+      .eq('game_id', game.id)
+      .eq('id', receiverId)
+      .maybeSingle(),
+    service
+      .from('exclusions')
+      .select('id')
+      .eq('game_id', game.id)
+      .or(
+        `and(giver_id.eq.${giverId},receiver_id.eq.${receiverId}),` +
+          `and(giver_id.eq.${receiverId},receiver_id.eq.${giverId})`,
+      )
+      .maybeSingle(),
+    service
+      .from('pinned_assignments')
+      .select('id')
+      .eq('game_id', game.id)
+      .eq('giver_id', giverId)
+      .maybeSingle(),
+    service
+      .from('pinned_assignments')
+      .select('id')
+      .eq('game_id', game.id)
+      .eq('receiver_id', receiverId)
+      .maybeSingle(),
+  ])
+
+  for (const result of [giver, receiver, excluded, giverBusy, receiverBusy]) {
+    if (result.error) {
+      throw new Error(result.error.message)
+    }
+  }
+  if (!giver.data || !receiver.data) {
+    throw new Error('Выберите двух участников')
+  }
+  if (excluded.data) {
+    throw new Error('Пара нарушает исключение: эти участники не дарят друг другу')
+  }
+  if (giverBusy.data) {
+    throw new Error(`${(giver.data as { name: string }).name} уже зафиксирован(а) как даритель`)
+  }
+  if (receiverBusy.data) {
+    throw new Error(`${(receiver.data as { name: string }).name} уже зафиксирован(а) как получатель`)
+  }
+
+  const inserted = await service
+    .from('pinned_assignments')
+    .insert({ game_id: game.id, giver_id: giverId, receiver_id: receiverId })
+    .select('id')
+    .single()
+
+  if (inserted.error) {
+    throw new Error(inserted.error.message)
+  }
+
+  return await buildAdminState(service, game)
+}
+
+async function removePinnedPair(
+  service: SupabaseClient,
+  game: GameRow,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  assertCanEdit(game)
+  const pinId = asUuid(body.pinId, 'pinId')
+
+  const removed = await service
+    .from('pinned_assignments')
+    .delete()
+    .eq('game_id', game.id)
+    .eq('id', pinId)
+    .select('id')
+    .maybeSingle()
+
+  if (removed.error) {
+    throw new Error(removed.error.message)
+  }
+  if (!removed.data) {
+    throw new Error('Фиксированная пара не найдена')
+  }
+
+  return await buildAdminState(service, game)
+}
+
 async function runDraw(
   service: SupabaseClient,
   game: GameRow,
@@ -402,7 +542,7 @@ async function runDraw(
     throw new Error('Игра закрыта')
   }
 
-  const [participantsResult, exclusionsResult] = await Promise.all([
+  const [participantsResult, exclusionsResult, pinsResult] = await Promise.all([
     service
       .from('participants')
       .select('id')
@@ -411,10 +551,18 @@ async function runDraw(
       .from('exclusions')
       .select('giver_id,receiver_id')
       .eq('game_id', game.id),
+    service
+      .from('pinned_assignments')
+      .select('giver_id,receiver_id')
+      .eq('game_id', game.id),
   ])
 
-  if (participantsResult.error || exclusionsResult.error) {
-    throw new Error(participantsResult.error?.message ?? exclusionsResult.error?.message)
+  if (participantsResult.error || exclusionsResult.error || pinsResult.error) {
+    throw new Error(
+      participantsResult.error?.message ??
+        exclusionsResult.error?.message ??
+        pinsResult.error?.message,
+    )
   }
 
   const participantRows = (participantsResult.data ?? []) as Array<{ id: string }>
@@ -427,12 +575,17 @@ async function runDraw(
     giver_id: string
     receiver_id: string
   }>).map((exclusion) => [exclusion.giver_id, exclusion.receiver_id] as const)
-  const result = drawSecretSanta(participantIds, exclusionPairs)
+  const pinPairs = ((pinsResult.data ?? []) as Array<{
+    giver_id: string
+    receiver_id: string
+  }>).map((pin) => [pin.giver_id, pin.receiver_id] as const)
+  const result = drawSecretSanta(participantIds, exclusionPairs, pinPairs)
   const pairs = assignmentsToPairs(result)
 
   const applied = await service.rpc('apply_draw', {
     p_game_id: game.id,
     p_pairs: pairs,
+    p_pins: pinPairs.map(([giverId, receiverId]) => ({ giverId, receiverId })),
   })
   if (applied.error) {
     throw new Error(applied.error.message)
@@ -471,6 +624,10 @@ async function handleAction(
       return await addExclusion(service, game, body)
     case 'remove-exclusion':
       return await removeExclusion(service, game, body)
+    case 'add-pin':
+      return await addPinnedPair(service, game, body)
+    case 'remove-pin':
+      return await removePinnedPair(service, game, body)
     case 'run-draw':
       return await runDraw(service, game)
     case 'reset-draw':

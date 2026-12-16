@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowRight, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import type { AdminState, AppService } from '@/types'
@@ -79,15 +79,14 @@ export function ExclusionsEditor({ state, service, onStateChange }: ExclusionsEd
           <Badge variant="secondary">{state.exclusions.length}</Badge>
         </div>
         <CardDescription>
-          Запрет действует только в выбранную сторону: «А не дарит Б»
+          Запрет действует в обе стороны: «А не дарит Б» — значит, и Б не дарит А
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {isSetup ? (
           <form className="grid gap-3 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end" onSubmit={handleSubmit}>
             <div className="space-y-2">
-              <span className="text-sm font-medium leading-none">Кто не дарит</span>
-              <Select value={giverId} onValueChange={setGiverId} disabled={state.participants.length < 2}>
+              <span className="text-sm font-medium leading-none">Кто не дарит</span>              <Select value={giverId} onValueChange={setGiverId} disabled={state.participants.length < 2}>
                 <SelectTrigger className="w-full" aria-label="Кто не дарит">
                   <SelectValue placeholder="Выберите участника" />
                 </SelectTrigger>
@@ -100,7 +99,7 @@ export function ExclusionsEditor({ state, service, onStateChange }: ExclusionsEd
                 </SelectContent>
               </Select>
             </div>
-            <ArrowRight className="mx-auto size-4 text-muted-foreground" aria-hidden="true" />
+            <ArrowLeftRight className="mx-auto size-4 text-muted-foreground" aria-hidden="true" />
             <div className="space-y-2">
               <span className="text-sm font-medium leading-none">Кому не дарит</span>
               <Select value={receiverId} onValueChange={setReceiverId} disabled={state.participants.length < 2}>
@@ -133,7 +132,7 @@ export function ExclusionsEditor({ state, service, onStateChange }: ExclusionsEd
               <li key={exclusion.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <span className="truncate font-medium">{participantName(exclusion.giverId)}</span>
-                  <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <ArrowLeftRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="truncate">{participantName(exclusion.receiverId)}</span>
                 </div>
                 {isSetup ? (
@@ -152,7 +151,7 @@ export function ExclusionsEditor({ state, service, onStateChange }: ExclusionsEd
           </ul>
         ) : (
           <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Исключений пока нет. Можно запретить, например, подарки внутри пары.
+            Исключений пока нет. Можно запретить подарки внутри пары — запрет сработает в обе стороны.
           </div>
         )}
       </CardContent>

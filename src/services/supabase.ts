@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, FunctionsHttpError } from '@supabase/supabase-js'
 import { z } from 'zod'
 
 import type {
@@ -178,6 +178,28 @@ export class SupabaseService implements AppService {
   private async invoke(functionName: string, body: Record<string, unknown>): Promise<unknown> {
     const { data, error } = await this.client.functions.invoke(functionName, { body })
     if (error) {
+      // FunctionsHttpError прячет текст ошибки за общей фразой;
+      // достаём реальное сообщение из тела ответа функции.
+      if (error instanceof FunctionsHttpError) {
+        try {
+          const parsed: unknown = await error.context.json()
+          if (
+            parsed !== null &&
+            typeof parsed === 'object' &&
+            'error' in parsed &&
+            typeof parsed.error === 'string' &&
+            parsed.error.length > 0
+          ) {
+            throw new Error(parsed.error)
+          }
+        } catch (parseError) {
+          if (parseError instanceof SyntaxError) {
+            // Тело не JSON — оставляем стандартное сообщение.
+          } else {
+            throw parseError
+          }
+        }
+      }
       throw new Error(error.message)
     }
 

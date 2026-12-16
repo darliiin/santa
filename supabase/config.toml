@@ -1,0 +1,8 @@
+project_id = "secret-santa"
+
+# JWT проверяется вручную внутри admin-api. Участникам JWT не требуется.
+[functions.admin-api]
+verify_jwt = false
+
+[functions.participant-api]
+verify_jwt = false

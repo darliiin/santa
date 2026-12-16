@@ -151,14 +151,14 @@ export default function AdminPage() {
             {state.game.status === 'setup' ? (
               <>
                 <div className="grid gap-5 lg:grid-cols-5">
-                  <div className="lg:col-span-3">
+                  <div className="min-w-0 lg:col-span-3">
                     <ParticipantsManager
                       state={state}
                       service={service}
                       onStateChange={setState}
                     />
                   </div>
-                  <div className="lg:col-span-2">
+                  <div className="min-w-0 lg:col-span-2">
                     <ExclusionsEditor state={state} service={service} onStateChange={setState} />
                   </div>
                 </div>
@@ -167,10 +167,10 @@ export default function AdminPage() {
             ) : (
               <>
                 <div className="grid gap-5 lg:grid-cols-3">
-                  <div className="lg:col-span-2">
+                  <div className="min-w-0 lg:col-span-2">
                     <ResultsTable state={state} />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <DrawControls state={state} service={service} onStateChange={setState} />
                   </div>
                 </div>

@@ -1,12 +1,27 @@
-import { Check, Eye, Minus } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeftRight, Check, Eye, Minus } from 'lucide-react'
+import { toast } from 'sonner'
 
-import type { AdminState } from '@/types'
+import type { AdminState, AppService } from '@/types'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 interface ResultsTableProps {
   state: AdminState
+  service?: AppService
+  onStateChange?: (state: AdminState) => void
 }
 
 function StatusBadge({ active, label }: { active: boolean; label: string }) {
@@ -18,7 +33,28 @@ function StatusBadge({ active, label }: { active: boolean; label: string }) {
   )
 }
 
-export function ResultsTable({ state }: ResultsTableProps) {
+export function ResultsTable({ state, service, onStateChange }: ResultsTableProps) {
+  const [confirmReshuffle, setConfirmReshuffle] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const canReshuffle = Boolean(service && onStateChange && state.game.status === 'drawn')
+
+  async function reshuffle() {
+    if (!service || !onStateChange) {
+      return
+    }
+    setBusy(true)
+    try {
+      const nextState = await service.runDraw()
+      onStateChange(nextState)
+      toast.success('Жеребьёвка перегенерирована')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось перегенерировать')
+    } finally {
+      setBusy(false)
+      setConfirmReshuffle(false)
+    }
+  }
+
   const statusByParticipant = new Map(
     state.participantStatuses.map((status) => [status.participantId, status]),
   )
@@ -32,6 +68,18 @@ export function ResultsTable({ state }: ResultsTableProps) {
         <div className="flex items-center gap-2">
           <CardTitle>Результаты</CardTitle>
           <Badge variant="secondary">{state.assignments.length}</Badge>
+          {canReshuffle ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-auto gap-1.5"
+              onClick={() => setConfirmReshuffle(true)}
+              disabled={busy}
+            >
+              <ArrowLeftRight className="size-4" />
+              Перегенерировать
+            </Button>
+          ) : null}
         </div>
         <CardDescription>
           Актуальная версия жеребьёвки №{state.game.drawVersion}
@@ -86,6 +134,25 @@ export function ResultsTable({ state }: ResultsTableProps) {
           </div>
         )}
       </CardContent>
+
+      <AlertDialog open={confirmReshuffle} onOpenChange={setConfirmReshuffle}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Перегенерировать жеребьёвку?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Текущие пары будут заменены новыми с теми же участниками, исключениями и
+              фиксированными парами. Статусы просмотра начнут собираться заново, а ссылки
+              участников не изменятся.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction onClick={reshuffle} disabled={busy}>
+              {busy ? 'Перегенерируем…' : 'Перегенерировать'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }

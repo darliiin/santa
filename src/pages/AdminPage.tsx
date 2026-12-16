@@ -172,7 +172,7 @@ export default function AdminPage() {
               <>
                 <div className="grid gap-5 lg:grid-cols-3">
                   <div className="min-w-0 lg:col-span-2">
-                    <ResultsTable state={state} />
+                    <ResultsTable state={state} service={service} onStateChange={setState} />
                   </div>
                   <div className="min-w-0">
                     <DrawControls state={state} service={service} onStateChange={setState} />
